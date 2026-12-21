@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.LocalTextStyle
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
@@ -60,8 +61,10 @@ fun Clock(modifier: Modifier = Modifier) {
     Text(
         text = format.format(Date(rememberNow())),
         color = Color.White,
-        fontSize = 22.sp,
+        fontSize = 20.sp,
         fontWeight = FontWeight.Medium,
+        // Equal-width digits, so the clock doesn't shift as it ticks.
+        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
         modifier = modifier,
     )
 }
@@ -106,6 +109,7 @@ fun OptionsDialog(title: String, options: List<Pair<String, () -> Unit>>, onDism
                     !okArmed
                 }
                 .width(340.dp)
+                .panel(RoundedCornerShape(24.dp))
                 .clip(RoundedCornerShape(24.dp))
                 .background(Color(0xFF1E1E22))
                 .padding(20.dp),

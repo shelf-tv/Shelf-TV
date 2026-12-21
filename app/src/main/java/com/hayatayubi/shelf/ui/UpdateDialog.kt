@@ -63,6 +63,7 @@ fun UpdateDialog(updates: Updates, release: Release, onLater: () -> Unit) {
         Column(
             Modifier
                 .width(560.dp)
+                .panel(RoundedCornerShape(28.dp))
                 .clip(RoundedCornerShape(28.dp))
                 .background(Color(0xFF1E1E22))
                 .padding(32.dp),

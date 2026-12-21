@@ -5,62 +5,80 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RadialGradient
-import android.graphics.RectF
 import android.graphics.Shader
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
+import java.util.Random
 
 /**
- * Bakes an app's whole Top Shelf background — artwork wash, colour glows and the
- * legibility gradients — into one small bitmap, off the main thread.
+ * Bakes an app's whole Top Shelf background, soft light in the app's own colours, into
+ * one small bitmap, off the main thread.
  *
- * On screen it's stretched to 1080p with bilinear filtering, which keeps it soft, and
- * costs a single full-screen draw. The Chromecast's GPU can't afford layering half a
- * dozen live full-screen gradients every frame.
+ * On screen it's stretched to 1080p with bilinear filtering, which costs a single
+ * full-screen draw. The Chromecast's GPU can't afford layering half a dozen live
+ * full-screen gradients every frame.
  */
 object Backdrop {
-    private const val W = 320
-    private const val H = 180
+    private const val W = 640
+    private const val H = 360
+    private const val STEPS = 12
 
-    val idle: Bitmap by lazy { render(IdleColors, null) }
+    /** Behind the greeting and the Settings tile: the same light, barely coloured. */
+    val idle: Bitmap by lazy { render(IdleColors) }
 
-    fun render(colors: AppColors, banner: Bitmap?): Bitmap {
+    fun render(colors: AppColors): Bitmap {
         val bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val full = RectF(0f, 0f, W.toFloat(), H.toFloat())
-        canvas.drawColor(lerp(colors.deep, Color.Black, 0.7f).toArgb())
+        val (hue, accent, s) = colors
+        // Lightness is the same for every app, so none looks washed out or murky next to another.
+        canvas.drawColor(oklch(0.15f, 0.03f * s, hue).toArgb())
+        glow(canvas, oklch(0.36f, 0.115f * s, hue).toArgb(), 0.3f, 0.2f, 0.8f, 0.8f)
+        glow(canvas, oklch(0.44f, 0.13f * s, accent).toArgb(), 1.02f, 0.62f, 0.55f, 0.7f)
+        glow(canvas, oklch(0.56f, 0.18f * s, hue).toArgb(), 0.8f, -0.05f, 0.62f, 0.95f)
 
-        if (banner != null) {
-            // Shrinking to 16×9 first is what blurs it; drawing straight from the banner would stay sharp.
-            val wash = Bitmap.createScaledBitmap(banner, 16, 9, true)
-            canvas.drawBitmap(wash, null, full, Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = 178 })
-        }
-
-        glow(canvas, colors.deep, 0.2f, 0.15f, 0.75f, 1f)
-        glow(canvas, colors.glow, 0.78f, 0.12f, 0.5f, 0.55f)
-        glow(canvas, lerp(colors.glow, colors.deep, 0.5f), 0.5f, 0.55f, 0.45f, 0.45f)
-
-        val shade = Paint()
-        shade.shader = LinearGradient(0f, 0f, W * 0.6f, 0f, argb(0.55f), 0, Shader.TileMode.CLAMP)
-        canvas.drawRect(full, shade)
+        // Settles to near-black behind the tiles.
+        val shade = Paint(Paint.DITHER_FLAG)
         shade.shader = LinearGradient(
             0f, 0f, 0f, H.toFloat(),
-            intArrayOf(0, argb(0.2f), argb(0.9f)),
-            floatArrayOf(0f, 0.45f, 1f),
+            IntArray(STEPS + 1) { withAlpha(0x060609, 0.86f * smooth(it / STEPS.toFloat())) },
+            null,
             Shader.TileMode.CLAMP,
         )
-        canvas.drawRect(full, shade)
+        canvas.drawPaint(shade)
+        addGrain(bitmap)
         return bitmap
     }
 
-    private fun glow(canvas: Canvas, color: Color, x: Float, y: Float, radius: Float, alpha: Float) {
-        val center = color.copy(alpha = alpha).toArgb()
-        val r = W * radius
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        paint.shader = RadialGradient(W * x, H * y, r, center, center and 0x00FFFFFF, Shader.TileMode.CLAMP)
-        canvas.drawCircle(W * x, H * y, r, paint)
+    /** Fades out along a smooth curve; a plain two-stop gradient shows a visible edge. */
+    private fun glow(canvas: Canvas, rgb: Int, x: Float, y: Float, radius: Float, alpha: Float) {
+        val paint = Paint(Paint.DITHER_FLAG)
+        paint.shader = RadialGradient(
+            W * x, H * y, W * radius,
+            IntArray(STEPS + 1) { withAlpha(rgb, alpha * (1f - smooth(it / STEPS.toFloat()))) },
+            null,
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawPaint(paint)
     }
 
-    private fun argb(blackAlpha: Float) = Color.Black.copy(alpha = blackAlpha).toArgb()
+    /** Fine noise, which hides the banding TVs show in dark gradients. */
+    private fun addGrain(bitmap: Bitmap) {
+        val pixels = IntArray(W * H)
+        bitmap.getPixels(pixels, 0, W, 0, 0, W, H)
+        val noise = ByteArray(pixels.size).also { Random(1).nextBytes(it) }
+        for (i in pixels.indices) {
+            val n = noise[i] * GRAIN / 128
+            val p = pixels[i]
+            val r = ((p shr 16 and 0xFF) + n).coerceIn(0, 255)
+            val g = ((p shr 8 and 0xFF) + n).coerceIn(0, 255)
+            val b = ((p and 0xFF) + n).coerceIn(0, 255)
+            pixels[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        bitmap.setPixels(pixels, 0, W, 0, 0, W, H)
+    }
+
+    private fun smooth(t: Float) = t * t * (3 - 2 * t)
+
+    private fun withAlpha(rgb: Int, alpha: Float) = ((alpha * 255).toInt() shl 24) or (rgb and 0xFFFFFF)
+
+    private const val GRAIN = 4
 }

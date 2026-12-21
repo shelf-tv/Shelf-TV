@@ -1,8 +1,10 @@
 package com.hayatayubi.shelf.ui
 
+import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -45,11 +47,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.darkColorScheme
 import com.hayatayubi.shelf.AppEntry
 import com.hayatayubi.shelf.Backdrop
 import com.hayatayubi.shelf.HomeButtonService
@@ -123,8 +127,25 @@ fun ShelfScreen(vm: ShelfViewModel) {
         focusFirst()
     }
 
+    val view = LocalView.current
+    val tilePositions = remember { HashMap<String, LayoutCoordinates>() }
+
+    /** Opens [app], growing out of its tile. */
+    fun open(app: AppEntry) {
+        val tile = tilePositions[app.packageName]?.takeIf { it.isAttached }?.boundsInRoot()
+        val options = tile?.let {
+            ActivityOptions.makeScaleUpAnimation(view, it.left.toInt(), it.top.toInt(), it.width.toInt(), it.height.toInt())
+        }
+        if (!start(context, app.launchIntent, options?.toBundle())) {
+            Toast.makeText(context, "Couldn't open ${app.label}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     val idleBackdrop = remember { Backdrop.idle.asImageBitmap() }
-    val heroApp = if (focusedRow == 0) apps.firstOrNull { it.packageName == focusedKey } else null
+    val focusedApp = apps.firstOrNull { it.packageName == focusedKey }
+    // Lower rows leave the Top Shelf showing its last app while it fades away.
+    var heroKey by remember { mutableStateOf<String?>(null) }
+    val heroApp = apps.firstOrNull { it.packageName == heroKey }
     val dim by animateFloatAsState(if (focusedRow == 0) 0f else 1f, tween(500), label = "dim")
 
     LaunchedEffect(tiles, vm.loaded) {
@@ -153,9 +174,9 @@ fun ShelfScreen(vm: ShelfViewModel) {
     val scope = rememberCoroutineScope()
     BackHandler(enabled = movingKey == null) { scope.launch { returnToTop() } }
 
-    MaterialTheme(colorScheme = darkColorScheme()) {
+    ShelfTheme {
         Box(Modifier.fillMaxSize()) {
-            HeroBackground(backdrop = heroApp?.backdrop ?: idleBackdrop, dim = { dim })
+            HeroBackground(backdrop = focusedApp?.backdrop ?: idleBackdrop, dim = { dim })
 
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val tileWidth = (maxWidth - SidePadding * 2 - Gap * (COLUMNS - 1)) / COLUMNS
@@ -196,9 +217,11 @@ fun ShelfScreen(vm: ShelfViewModel) {
                             ) {
                                 row.forEach { tile ->
                                     key(tile.key) {
+                                        val position = Modifier.onPlaced { tilePositions[tile.key] = it }
                                         val onFocused = {
                                             focusedKey = tile.key
                                             focusedRow = rowIndex
+                                            if (rowIndex == 0) heroKey = tile.key
                                         }
                                         when (tile) {
                                             is AppTileItem -> AppTile(
@@ -206,9 +229,11 @@ fun ShelfScreen(vm: ShelfViewModel) {
                                                 width = tileWidth,
                                                 height = tileHeight,
                                                 moving = movingKey == tile.key,
+                                                showLabel = rowIndex > 0,
+                                                modifier = position,
                                                 focusRequester = requester(tile.key),
                                                 onFocused = onFocused,
-                                                onClick = { launch(context, tile.app) },
+                                                onClick = { open(tile.app) },
                                                 onLongClick = { menu = AppMenu(tile.app) },
                                                 onMove = { by -> vm.move(tile.key, by) },
                                                 onMoveDone = { movingKey = null },
@@ -255,7 +280,7 @@ fun ShelfScreen(vm: ShelfViewModel) {
                 OptionsDialog(
                     title = m.app.label,
                     options = buildList {
-                        add("Open" to { launch(context, m.app) })
+                        add("Open" to { open(m.app) })
                         add("Move" to { movingKey = pkg })
                         if (index >= COLUMNS) {
                             add("Move to Top Row" to {
@@ -321,11 +346,5 @@ private object ManualScroll : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
 }
 
-private fun launch(context: Context, app: AppEntry) {
-    if (!start(context, app.launchIntent)) {
-        Toast.makeText(context, "Couldn't open ${app.label}", Toast.LENGTH_SHORT).show()
-    }
-}
-
-private fun start(context: Context, intent: Intent): Boolean =
-    runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+private fun start(context: Context, intent: Intent, options: Bundle? = null): Boolean =
+    runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), options) }.isSuccess

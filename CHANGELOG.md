@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0
+
+- New backgrounds: smooth light in each app's own colours, now on every row.
+- The focused app lifts off the screen with a soft shadow, and the others sit back.
+- Apps open out of their tile, and menus ease in.
+- Moving quickly no longer flashes every colour on the way past.
+- A cleaner typeface throughout.
+
 ## 1.1.1
 
 - Fixed: holding OK on an app opened it as soon as you let go, instead of leaving its options open to choose from.

@@ -18,15 +18,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Colours pulled from an app's artwork, used to tint the Top Shelf behind it. */
-data class AppColors(val glow: Color, val deep: Color, val tile: Color)
-
-val IdleColors = AppColors(
-    glow = Color(0xFF5B6CFF),
-    deep = Color(0xFF1B1F3B),
-    tile = Color(0xFF2A2D40),
-)
-
 data class AppEntry(
     val packageName: String,
     val label: String,
@@ -85,7 +76,7 @@ class AppRepository(private val context: Context) {
             banner = banner?.asImageBitmap(),
             icon = icon?.asImageBitmap(),
             colors = colors,
-            backdrop = Backdrop.render(colors, banner).asImageBitmap(),
+            backdrop = Backdrop.render(colors).asImageBitmap(),
         )
         cache[pkg] = updated to entry
         return entry
@@ -95,13 +86,7 @@ class AppRepository(private val context: Context) {
         if (bitmap == null) return IdleColors
         val palette = Palette.from(bitmap).maximumColorCount(16).generate()
         val dominant = palette.getDominantColor(IdleColors.tile.toArgb())
-        val glow = palette.getVibrantColor(palette.getLightVibrantColor(dominant))
-        val deep = palette.getDarkVibrantColor(palette.getDarkMutedColor(dominant))
-        return AppColors(
-            glow = Color(glow),
-            deep = Color(deep),
-            tile = lerp(Color(dominant), Color.Black, 0.25f),
-        )
+        return colorsOf(bitmap, tile = lerp(Color(dominant), Color.Black, 0.25f))
     }
 
     private fun sortByUserOrder(apps: List<AppEntry>): List<AppEntry> {
