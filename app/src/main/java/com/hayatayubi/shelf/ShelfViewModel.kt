@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.hayatayubi.shelf.ui.COLUMNS
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -28,9 +29,12 @@ class ShelfViewModel(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
+            val before = apps
             apps = repo.loadApps()
             hiddenCount = repo.hiddenPackages().size
             loaded = true
+            // Have the top row's backdrops ready before anyone moves along it.
+            if (apps != before) apps.take(COLUMNS).forEach { Backdrop.of(it.colors) }
         }
     }
 

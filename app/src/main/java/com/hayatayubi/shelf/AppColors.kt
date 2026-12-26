@@ -36,6 +36,7 @@ fun colorsOf(artwork: Bitmap, tile: Color): AppColors {
     val small = Bitmap.createScaledBitmap(artwork, 80, 45, true)
     val pixels = IntArray(80 * 45)
     small.getPixels(pixels, 0, 80, 0, 0, 80, 45)
+    if (small !== artwork) small.recycle()
 
     val weight = FloatArray(BINS)
     val sumA = FloatArray(BINS)

@@ -14,9 +14,13 @@ import androidx.core.content.edit
 import androidx.core.graphics.drawable.toBitmap
 import androidx.palette.graphics.Palette
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 data class AppEntry(
     val packageName: String,
@@ -25,8 +29,6 @@ data class AppEntry(
     val banner: ImageBitmap?,
     val icon: ImageBitmap?,
     val colors: AppColors,
-    /** Pre-rendered Top Shelf background; see [Backdrop]. */
-    val backdrop: ImageBitmap,
 )
 
 class AppRepository(private val context: Context) {
@@ -35,7 +37,10 @@ class AppRepository(private val context: Context) {
     private val lock = Mutex()
 
     // Decoded artwork keyed by package, invalidated when the app updates.
-    private val cache = HashMap<String, Pair<Long, AppEntry>>()
+    private val cache = ConcurrentHashMap<String, Pair<Long, AppEntry>>()
+
+    // Several apps at once, leaving a core free for drawing.
+    private val decoding = Dispatchers.Default.limitedParallelism(3)
 
     suspend fun loadApps(): List<AppEntry> = withContext(Dispatchers.IO) {
         lock.withLock {
@@ -50,7 +55,10 @@ class AppRepository(private val context: Context) {
             }
             found.keys.removeAll { it == context.packageName || it in hidden || it in SETTINGS_APPS }
             cache.keys.retainAll(found.keys)
-            sortByUserOrder(found.map { (pkg, match) -> entryFor(pkg, match.first, match.second) })
+            val entries = coroutineScope {
+                found.map { (pkg, match) -> async(decoding) { entryFor(pkg, match.first, match.second) } }.awaitAll()
+            }
+            sortByUserOrder(entries)
         }
     }
 
@@ -65,7 +73,12 @@ class AppRepository(private val context: Context) {
         } else {
             null
         }
-        val colors = colorsFrom(banner ?: icon)
+        banner?.markIfSolid()
+        val colors = when {
+            banner != null -> colorsOf(banner, tile = if (banner.hasAlpha()) tileFor(banner) else Color.Transparent)
+            icon != null -> colorsOf(icon, tile = tileFor(icon))
+            else -> IdleColors
+        }
         val entry = AppEntry(
             packageName = pkg,
             label = info.loadLabel(pm).toString(),
@@ -73,20 +86,34 @@ class AppRepository(private val context: Context) {
                 .addCategory(category)
                 .setComponent(ComponentName(pkg, activity.name))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
-            banner = banner?.asImageBitmap(),
-            icon = icon?.asImageBitmap(),
+            banner = banner?.toTexture(),
+            icon = icon?.toTexture(),
             colors = colors,
-            backdrop = Backdrop.render(colors).asImageBitmap(),
         )
         cache[pkg] = updated to entry
         return entry
     }
 
-    private fun colorsFrom(bitmap: Bitmap?): AppColors {
-        if (bitmap == null) return IdleColors
-        val palette = Palette.from(bitmap).maximumColorCount(16).generate()
-        val dominant = palette.getDominantColor(IdleColors.tile.toArgb())
-        return colorsOf(bitmap, tile = lerp(Color(dominant), Color.Black, 0.25f))
+    /** The colour behind see-through artwork. (A solid banner covers its tile, so it needs none.) */
+    private fun tileFor(artwork: Bitmap): Color {
+        val palette = Palette.from(artwork).maximumColorCount(16).generate()
+        return lerp(Color(palette.getDominantColor(IdleColors.tile.toArgb())), Color.Black, 0.25f)
+    }
+
+    /**
+     * Uploads artwork to the GPU ahead of time, so there's no hitch the first time a tile is drawn.
+     * (Not a HARDWARE bitmap: making those starts a second graphics context, about 13 MB.)
+     */
+    private fun Bitmap.toTexture(): ImageBitmap {
+        prepareToDraw()
+        return asImageBitmap()
+    }
+
+    /** Tells the GPU it needn't blend this artwork with what's behind it. */
+    private fun Bitmap.markIfSolid() {
+        val pixels = IntArray(width * height)
+        getPixels(pixels, 0, width, 0, 0, width, height)
+        if (pixels.all { it ushr 24 == 0xFF }) setHasAlpha(false)
     }
 
     private fun sortByUserOrder(apps: List<AppEntry>): List<AppEntry> {

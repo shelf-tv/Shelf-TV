@@ -21,8 +21,8 @@ android {
         applicationId = "com.hayatayubi.shelf"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.2.0"
+        versionCode = 6
+        versionName = "1.2.1"
     }
 
     signingConfigs {
@@ -55,6 +55,10 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    packaging {
+        // Only used by Kotlin reflection and debuggers.
+        resources.excludes += listOf("kotlin/**", "DebugProbesKt.bin", "META-INF/*.version", "META-INF/**/LICENSE.txt")
     }
 }
 

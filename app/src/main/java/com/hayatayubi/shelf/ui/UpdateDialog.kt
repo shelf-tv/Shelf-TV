@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
@@ -51,12 +52,10 @@ fun UpdateDialog(updates: Updates, release: Release, onLater: () -> Unit) {
     var noSettingsScreen by remember { mutableStateOf(false) }
     val primary = remember { FocusRequester() }
 
-    // Re-read while the dialog is up: the user may have just allowed it in Settings and come back.
-    LaunchedEffect(Unit) {
-        while (true) {
-            allowed = updates.canInstall()
-            delay(1_000)
-        }
+    // The user may have just allowed it in Settings and come back.
+    LifecycleResumeEffect(updates) {
+        allowed = updates.canInstall()
+        onPauseOrDispose { }
     }
 
     Dialog(onDismissRequest = onLater) {

@@ -6,7 +6,12 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
+import android.util.LruCache
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Random
 
 /**
@@ -18,14 +23,24 @@ import java.util.Random
  * full-screen gradients every frame.
  */
 object Backdrop {
-    private const val W = 640
-    private const val H = 360
+    const val W = 640
+    const val H = 360
     private const val STEPS = 12
 
-    /** Behind the greeting and the Settings tile: the same light, barely coloured. */
-    val idle: Bitmap by lazy { render(IdleColors) }
+    /** Nearly 1 MB each, so only the top row's and a few recent ones are kept. */
+    private val recent = LruCache<AppColors, ImageBitmap>(8)
 
-    fun render(colors: AppColors): Bitmap {
+    suspend fun of(colors: AppColors): ImageBitmap = recent.get(colors) ?: withContext(Dispatchers.Default) {
+        val bitmap = render(colors)
+        bitmap.setHasAlpha(false)
+        bitmap.prepareToDraw()
+        bitmap.asImageBitmap().also { recent.put(colors, it) }
+    }
+
+    /** Frees the lot while another app is on screen. They're quick to draw again. */
+    fun trim() = recent.evictAll()
+
+    private fun render(colors: AppColors): Bitmap {
         val bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val (hue, accent, s) = colors

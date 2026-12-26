@@ -20,6 +20,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Shelf paints every pixel itself; the theme's black behind it is a wasted full-screen fill.
+        window.setBackgroundDrawable(null)
+        setContent { ShelfScreen(viewModel) }
+    }
+
+    // Only while visible: onResume catches up on anything installed or removed in the meantime.
+    override fun onStart() {
+        super.onStart()
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
             addAction(Intent.ACTION_PACKAGE_REMOVED)
@@ -27,7 +35,6 @@ class MainActivity : ComponentActivity() {
             addDataScheme("package")
         }
         ContextCompat.registerReceiver(this, packageReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-        setContent { ShelfScreen(viewModel) }
     }
 
     override fun onResume() {
@@ -42,8 +49,8 @@ class MainActivity : ComponentActivity() {
         if (intent.hasCategory(Intent.CATEGORY_HOME)) viewModel.onHomePressed()
     }
 
-    override fun onDestroy() {
+    override fun onStop() {
         unregisterReceiver(packageReceiver)
-        super.onDestroy()
+        super.onStop()
     }
 }

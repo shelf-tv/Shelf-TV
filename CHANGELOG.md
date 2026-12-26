@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.1
+
+- Lighter on the TV: less to draw for every frame when you move around, and less memory used.
+- Your apps appear sooner when Shelf starts.
+- Shelf frees up memory while another app is open.
+- A smaller download.
+
 ## 1.2.0
 
 - New backgrounds: smooth light in each app's own colours, now on every row.

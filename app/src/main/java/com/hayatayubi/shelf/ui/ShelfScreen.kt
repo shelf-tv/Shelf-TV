@@ -9,7 +9,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -39,12 +39,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -55,11 +55,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.hayatayubi.shelf.AppEntry
-import com.hayatayubi.shelf.Backdrop
 import com.hayatayubi.shelf.HomeButtonService
+import com.hayatayubi.shelf.IdleColors
 import com.hayatayubi.shelf.ShelfApp
 import com.hayatayubi.shelf.ShelfViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 const val COLUMNS = 5
 val SidePadding = 48.dp
@@ -141,12 +144,16 @@ fun ShelfScreen(vm: ShelfViewModel) {
         }
     }
 
-    val idleBackdrop = remember { Backdrop.idle.asImageBitmap() }
-    val focusedApp = apps.firstOrNull { it.packageName == focusedKey }
+    // Focus is only read inside lambdas and effects below, so moving it never recomposes the screen.
+    fun app(key: String?) = apps.firstOrNull { it.packageName == key }
     // Lower rows leave the Top Shelf showing its last app while it fades away.
     var heroKey by remember { mutableStateOf<String?>(null) }
-    val heroApp = apps.firstOrNull { it.packageName == heroKey }
-    val dim by animateFloatAsState(if (focusedRow == 0) 0f else 1f, tween(500), label = "dim")
+    val dim = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { focusedRow == 0 }.collectLatest { top -> dim.animateTo(if (top) 0f else 1f, tween(500)) }
+    }
+    // Drawn here, off the main thread, rather than during the first focus animation.
+    LaunchedEffect(Unit) { withContext(Dispatchers.Default) { TileShadow.image } }
 
     LaunchedEffect(tiles, vm.loaded) {
         if (!vm.loaded) return@LaunchedEffect
@@ -176,7 +183,7 @@ fun ShelfScreen(vm: ShelfViewModel) {
 
     ShelfTheme {
         Box(Modifier.fillMaxSize()) {
-            HeroBackground(backdrop = focusedApp?.backdrop ?: idleBackdrop, dim = { dim })
+            HeroBackground(colors = { app(focusedKey)?.colors ?: IdleColors }, dim = { dim.value })
 
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val tileWidth = (maxWidth - SidePadding * 2 - Gap * (COLUMNS - 1)) / COLUMNS
@@ -187,11 +194,13 @@ fun ShelfScreen(vm: ShelfViewModel) {
 
                 // tvOS-style paging: the top row sits under the Top Shelf; any lower row
                 // scrolls the shelf away and parks itself just below the previous row.
-                LaunchedEffect(focusedRow) {
-                    if (focusedRow == 0) {
-                        listState.animateScrollToItem(0)
-                    } else {
-                        listState.animateScrollToItem(index = focusedRow, scrollOffset = rowHeightPx - peekPx)
+                LaunchedEffect(rowHeightPx, peekPx) {
+                    snapshotFlow { focusedRow }.collectLatest { row ->
+                        if (row == 0) {
+                            listState.animateScrollToItem(0)
+                        } else {
+                            listState.animateScrollToItem(index = row, scrollOffset = rowHeightPx - peekPx)
+                        }
                     }
                 }
 
@@ -203,11 +212,11 @@ fun ShelfScreen(vm: ShelfViewModel) {
                     ) {
                         item(key = "shelf") {
                             ShelfHero(
-                                app = heroApp,
+                                app = { app(heroKey) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(shelfHeight)
-                                    .graphicsLayer { alpha = 1f - dim; compositingStrategy = CompositingStrategy.ModulateAlpha },
+                                    .graphicsLayer { alpha = 1f - dim.value; compositingStrategy = CompositingStrategy.ModulateAlpha },
                             )
                         }
                         itemsIndexed(rows, key = { index, _ -> "row$index" }) { rowIndex, row ->
@@ -260,7 +269,7 @@ fun ShelfScreen(vm: ShelfViewModel) {
                 Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 28.dp, end = SidePadding)
-                    .graphicsLayer { alpha = 1f - dim; compositingStrategy = CompositingStrategy.ModulateAlpha },
+                    .graphicsLayer { alpha = 1f - dim.value; compositingStrategy = CompositingStrategy.ModulateAlpha },
             )
 
             AnimatedVisibility(

@@ -56,7 +56,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -113,6 +112,7 @@ fun AppTile(
         onFocused = onFocused,
         onClick = onClick,
         onLongClick = onLongClick,
+        artwork = app.banner,
         modifier = modifier
             .graphicsLayer { rotationZ = wiggle?.value ?: 0f }
             .onPreviewKeyEvent { event ->
@@ -131,10 +131,7 @@ fun AppTile(
                 true
             },
     ) {
-        when {
-            app.banner != null -> Image(app.banner, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            app.icon != null -> Image(app.icon, null, Modifier.align(Alignment.Center).fillMaxHeight(0.6f).aspectRatio(1f))
-        }
+        if (app.icon != null) Image(app.icon, null, Modifier.align(Alignment.Center).fillMaxHeight(0.6f).aspectRatio(1f))
     }
 }
 
@@ -197,6 +194,8 @@ private fun TileFrame(
     showLabel: Boolean = true,
     /** How much the tile darkens while another one is focused. */
     restingShade: Float = 0.14f,
+    /** Fills the whole tile; already the tile's shape (16:9). */
+    artwork: ImageBitmap? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -256,7 +255,19 @@ private fun TileFrame(
                 // Resting tiles sit back a little; every tile has a thin light edge, brighter on focus.
                 Box(
                     Modifier.fillMaxSize().drawBehind {
-                        if (lift < 1f) drawRect(Color.Black.copy(alpha = restingShade * (1f - lift)))
+                        val shade = restingShade * (1f - lift)
+                        if (artwork != null) {
+                            // Shaded as it's drawn, rather than painting the tile twice.
+                            val light = 1f - shade
+                            drawImage(
+                                artwork,
+                                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                                colorFilter = if (shade > 0f) ColorFilter.lighting(Color(light, light, light), Color.Black) else null,
+                                filterQuality = FilterQuality.Low,
+                            )
+                        } else if (shade > 0f) {
+                            drawRect(Color.Black.copy(alpha = shade))
+                        }
                         val stroke = 0.75.dp.toPx()
                         drawRoundRect(
                             Color.White.copy(alpha = 0.08f + 0.16f * lift),
@@ -285,7 +296,7 @@ private fun TileFrame(
 }
 
 /** One blurred shadow, baked once and stretched behind whichever tile is focused. */
-private object TileShadow {
+internal object TileShadow {
     /** Room for the blur around the tile, as a fraction of its width. */
     const val MARGIN = 0.25f
 
